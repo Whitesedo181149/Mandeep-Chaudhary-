@@ -1,11 +1,12 @@
-<div align="center">
+# Mandeep Chaudhari — Personal Portfolio & Digital Asset Marketplace
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+A full-stack luxury editorial portfolio, digital asset marketplace, advance UPI booking system, and real-time CMS Admin Control Panel built with React, TypeScript, Tailwind CSS, Express, and Firebase (Firestore & Authentication).
 
-  <h1>Built with AI Studio</h2>
+## Default Admin Login Credentials
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+Navigate to `/admin/login` (or click the **Admin** link in the footer):
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+- **Email:** `admin@mandeepchaudhari.com`
+- **Password:** `Admin@1234`
 
-</div>
+> **Security Note:** Direct email & password verification is enforced with server-side `scrypt` hashing and signed HTTP-only session cookies. To change your admin email or password, sign in and open **Admin Panel → Security Settings** (requires verifying your current password). For production deployments, you may also set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in environment secrets.

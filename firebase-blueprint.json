@@ -1,0 +1,156 @@
+{
+  "entities": {
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Global dynamic CMS configuration for Mandeep Chaudhari's portfolio homepage, sections, skills, education, process, services, and UPI payment settings.",
+      "type": "object",
+      "properties": {
+        "heroName": { "type": "string", "maxLength": 100 },
+        "heroSubtitle": { "type": "string", "maxLength": 200 },
+        "heroBio": { "type": "string", "maxLength": 600 },
+        "heroImageUrl": { "type": "string", "maxLength": 500 },
+        "cvPdfUrl": { "type": "string", "maxLength": 500 },
+        "aboutTag": { "type": "string", "maxLength": 60 },
+        "aboutHeading": { "type": "string", "maxLength": 140 },
+        "aboutBio": { "type": "string", "maxLength": 1500 },
+        "aboutImageUrl": { "type": "string", "maxLength": 500 },
+        "statProjectsValue": { "type": "string", "maxLength": 30 },
+        "statProjectsLabel": { "type": "string", "maxLength": 60 },
+        "statYearsValue": { "type": "string", "maxLength": 30 },
+        "statYearsLabel": { "type": "string", "maxLength": 60 },
+        "statSatisfactionValue": { "type": "string", "maxLength": 30 },
+        "statSatisfactionLabel": { "type": "string", "maxLength": 60 },
+        "educationItems": { "type": "array", "description": "Bounded list (max 10) of education and journey milestones" },
+        "processSteps": { "type": "array", "description": "Bounded list (max 8) of workflow process steps" },
+        "skills": { "type": "array", "description": "Bounded list (max 24) of technical skills and proficiencies" },
+        "moreSkillsTitle": { "type": "string", "maxLength": 80 },
+        "moreSkillsSubtitle": { "type": "string", "maxLength": 200 },
+        "serviceOptions": { "type": "array", "description": "Bounded list (max 20) of selectable services with enabled toggles" },
+        "sectionVisibility": { "type": "object", "description": "Toggle map for showing/hiding homepage sections" },
+        "upiId": { "type": "string", "maxLength": 120 },
+        "qrCodeUrl": { "type": "string", "maxLength": 500 },
+        "advanceAmountText": { "type": "string", "maxLength": 240 },
+        "showUpiApps": { "type": "boolean" },
+        "screenshotRequired": { "type": "boolean" },
+        "contactEmail": { "type": "string", "maxLength": 160 },
+        "contactWhatsapp": { "type": "string", "maxLength": 40 },
+        "locationText": { "type": "string", "maxLength": 160 },
+        "socialGithub": { "type": "string", "maxLength": 300 },
+        "socialLinkedin": { "type": "string", "maxLength": 300 },
+        "socialInstagram": { "type": "string", "maxLength": 300 },
+        "socialYoutube": { "type": "string", "maxLength": 300 },
+        "copyrightText": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "heroName",
+        "heroSubtitle",
+        "heroBio",
+        "heroImageUrl",
+        "aboutHeading",
+        "aboutBio",
+        "upiId",
+        "sectionVisibility",
+        "serviceOptions"
+      ]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Ready-to-sell digital website or mobile app asset in the marketplace.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 120 },
+        "subtitle": { "type": "string", "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "price": { "type": "number" },
+        "priceDisplay": { "type": "string", "maxLength": 40 },
+        "category": { "type": "string", "maxLength": 60 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "demoUrl": { "type": "string", "maxLength": 500 },
+        "features": { "type": "array", "description": "Up to 10 key feature strings" },
+        "enabled": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subtitle", "price", "priceDisplay", "category", "imageUrl", "enabled", "sortOrder"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Client testimonial submitted via public feedback box and moderated by admin.",
+      "type": "object",
+      "properties": {
+        "clientName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "clientRole": { "type": "string", "maxLength": 120 },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "rating": { "type": "number" },
+        "message": { "type": "string", "minLength": 4, "maxLength": 1000 },
+        "approved": { "type": "boolean" },
+        "verified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clientName", "rating", "message", "approved", "verified", "createdAt"]
+    },
+    "Lead": {
+      "title": "Lead",
+      "description": "Private client project inquiry and advance booking payment submission containing PII.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "whatsapp": { "type": "string", "minLength": 6, "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 160 },
+        "serviceType": { "type": "string", "maxLength": 120 },
+        "budget": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 3000 },
+        "selectedProduct": { "type": "string", "maxLength": 160 },
+        "paymentScreenshotUrl": { "type": "string", "maxLength": 500 },
+        "paymentStatus": { "type": "string", "enum": ["pending", "verified", "rejected"] },
+        "advanceAmount": { "type": "number" },
+        "adminNotes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "fullName",
+        "whatsapp",
+        "email",
+        "serviceType",
+        "budget",
+        "description",
+        "paymentStatus",
+        "createdAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized admin account entry for RBAC verification.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/site_config/{configId}": {
+      "schema": { "$ref": "#/entities/SiteConfig" },
+      "description": "Publicly readable portfolio CMS configuration; admin-only write access."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Digital marketplace items; enabled items publicly readable, admin-only write access."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Client reviews; approved reviews publicly readable, public create forced unapproved, admin-only moderation."
+    },
+    "/leads/{leadId}": {
+      "schema": { "$ref": "#/entities/Lead" },
+      "description": "Private client project inquiries and advance payment screenshots; public create only, strictly admin-only read/update/delete for PII isolation."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role directory for RBAC checks."
+    }
+  }
+}

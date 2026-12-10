@@ -1,0 +1,317 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connectivity probe document for startup health check
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'work96619661@gmail.com' ||
+        request.auth.token.email == 'mandeepkumar63558@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalUrl(val, maxLen) {
+      return val is string && val.size() <= maxLen && (
+        val == '' ||
+        val.matches('^/.*') ||
+        val.matches('^https://.*') ||
+        val.matches('^http://.*')
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidSectionVisibility(vis) {
+      return vis is map &&
+        vis.keys().hasAll(['about', 'education', 'process', 'skills', 'marketplace', 'feedback', 'contact']) &&
+        vis.keys().hasOnly(['about', 'education', 'process', 'skills', 'marketplace', 'feedback', 'contact']) &&
+        vis.about is bool &&
+        vis.education is bool &&
+        vis.process is bool &&
+        vis.skills is bool &&
+        vis.marketplace is bool &&
+        vis.feedback is bool &&
+        vis.contact is bool;
+    }
+
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll([
+        'heroName', 'heroSubtitle', 'heroBio', 'heroImageUrl', 'cvPdfUrl',
+        'aboutTag', 'aboutHeading', 'aboutBio', 'aboutImageUrl',
+        'statProjectsValue', 'statProjectsLabel', 'statYearsValue', 'statYearsLabel',
+        'statSatisfactionValue', 'statSatisfactionLabel',
+        'educationItems', 'processSteps', 'skills', 'moreSkillsTitle', 'moreSkillsSubtitle',
+        'serviceOptions', 'sectionVisibility',
+        'upiId', 'qrCodeUrl', 'advanceAmountText', 'showUpiApps', 'screenshotRequired',
+        'contactEmail', 'contactWhatsapp', 'locationText',
+        'socialGithub', 'socialLinkedin', 'socialInstagram', 'socialYoutube',
+        'copyrightText', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'heroName', 'heroSubtitle', 'heroBio', 'heroImageUrl', 'cvPdfUrl',
+        'aboutTag', 'aboutHeading', 'aboutBio', 'aboutImageUrl',
+        'statProjectsValue', 'statProjectsLabel', 'statYearsValue', 'statYearsLabel',
+        'statSatisfactionValue', 'statSatisfactionLabel',
+        'educationItems', 'processSteps', 'skills', 'moreSkillsTitle', 'moreSkillsSubtitle',
+        'serviceOptions', 'sectionVisibility',
+        'upiId', 'qrCodeUrl', 'advanceAmountText', 'showUpiApps', 'screenshotRequired',
+        'contactEmail', 'contactWhatsapp', 'locationText',
+        'socialGithub', 'socialLinkedin', 'socialInstagram', 'socialYoutube',
+        'copyrightText', 'updatedAt'
+      ]) &&
+      isValidString(data.heroName, 1, 100) &&
+      isValidString(data.heroSubtitle, 0, 200) &&
+      isValidString(data.heroBio, 0, 600) &&
+      isValidOptionalUrl(data.heroImageUrl, 500) &&
+      isValidOptionalUrl(data.cvPdfUrl, 500) &&
+      isValidString(data.aboutTag, 0, 60) &&
+      isValidString(data.aboutHeading, 0, 140) &&
+      isValidString(data.aboutBio, 0, 1500) &&
+      isValidOptionalUrl(data.aboutImageUrl, 500) &&
+      isValidString(data.statProjectsValue, 0, 30) &&
+      isValidString(data.statProjectsLabel, 0, 60) &&
+      isValidString(data.statYearsValue, 0, 30) &&
+      isValidString(data.statYearsLabel, 0, 60) &&
+      isValidString(data.statSatisfactionValue, 0, 30) &&
+      isValidString(data.statSatisfactionLabel, 0, 60) &&
+      data.educationItems is list && data.educationItems.size() <= 10 &&
+      (data.educationItems.size() == 0 || data.educationItems[0] is map) &&
+      data.processSteps is list && data.processSteps.size() <= 8 &&
+      (data.processSteps.size() == 0 || data.processSteps[0] is map) &&
+      data.skills is list && data.skills.size() <= 24 &&
+      (data.skills.size() == 0 || data.skills[0] is map) &&
+      isValidString(data.moreSkillsTitle, 0, 80) &&
+      isValidString(data.moreSkillsSubtitle, 0, 200) &&
+      data.serviceOptions is list && data.serviceOptions.size() <= 20 &&
+      (data.serviceOptions.size() == 0 || data.serviceOptions[0] is map) &&
+      isValidSectionVisibility(data.sectionVisibility) &&
+      isValidString(data.upiId, 0, 120) &&
+      isValidOptionalUrl(data.qrCodeUrl, 500) &&
+      isValidString(data.advanceAmountText, 0, 240) &&
+      data.showUpiApps is bool &&
+      data.screenshotRequired is bool &&
+      isValidString(data.contactEmail, 0, 160) &&
+      isValidString(data.contactWhatsapp, 0, 40) &&
+      isValidString(data.locationText, 0, 160) &&
+      isValidOptionalUrl(data.socialGithub, 300) &&
+      isValidOptionalUrl(data.socialLinkedin, 300) &&
+      isValidOptionalUrl(data.socialInstagram, 300) &&
+      isValidOptionalUrl(data.socialYoutube, 300) &&
+      isValidString(data.copyrightText, 0, 160) &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+        'title', 'subtitle', 'description', 'price', 'priceDisplay',
+        'category', 'imageUrl', 'demoUrl', 'features', 'enabled', 'sortOrder', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'title', 'subtitle', 'description', 'price', 'priceDisplay',
+        'category', 'imageUrl', 'demoUrl', 'features', 'enabled', 'sortOrder', 'updatedAt'
+      ]) &&
+      isValidString(data.title, 1, 120) &&
+      isValidString(data.subtitle, 0, 180) &&
+      isValidString(data.description, 0, 1000) &&
+      data.price is number && data.price >= 0 && data.price <= 1000000 &&
+      isValidString(data.priceDisplay, 1, 40) &&
+      isValidString(data.category, 1, 60) &&
+      isValidOptionalUrl(data.imageUrl, 500) &&
+      isValidOptionalUrl(data.demoUrl, 500) &&
+      data.features is list && data.features.size() <= 10 &&
+      (data.features.size() == 0 || data.features[0] is string) &&
+      data.enabled is bool &&
+      data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll([
+        'clientName', 'clientRole', 'avatarUrl', 'rating', 'message',
+        'approved', 'verified', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'clientName', 'clientRole', 'avatarUrl', 'rating', 'message',
+        'approved', 'verified', 'createdAt'
+      ]) &&
+      isValidString(data.clientName, 2, 100) &&
+      isValidString(data.clientRole, 0, 120) &&
+      isValidOptionalUrl(data.avatarUrl, 500) &&
+      data.rating is number && data.rating >= 1 && data.rating <= 5 &&
+      isValidString(data.message, 4, 1000) &&
+      data.approved is bool &&
+      data.verified is bool &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidLead(data) {
+      return data.keys().hasAll([
+        'fullName', 'whatsapp', 'email', 'serviceType', 'budget',
+        'description', 'selectedProduct', 'paymentScreenshotUrl',
+        'paymentStatus', 'advanceAmount', 'adminNotes', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'fullName', 'whatsapp', 'email', 'serviceType', 'budget',
+        'description', 'selectedProduct', 'paymentScreenshotUrl',
+        'paymentStatus', 'advanceAmount', 'adminNotes', 'createdAt'
+      ]) &&
+      isValidString(data.fullName, 2, 120) &&
+      isValidString(data.whatsapp, 6, 40) &&
+      isValidString(data.email, 3, 160) &&
+      isValidString(data.serviceType, 1, 120) &&
+      isValidString(data.budget, 1, 100) &&
+      isValidString(data.description, 4, 3000) &&
+      isValidString(data.selectedProduct, 0, 160) &&
+      isValidOptionalUrl(data.paymentScreenshotUrl, 500) &&
+      (data.paymentStatus == 'pending' || data.paymentStatus == 'verified' || data.paymentStatus == 'rejected') &&
+      data.advanceAmount is number && data.advanceAmount >= 0 && data.advanceAmount <= 10000000 &&
+      isValidString(data.adminNotes, 0, 1000) &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt']) &&
+      data.keys().hasOnly(['email', 'role', 'createdAt']) &&
+      isValidString(data.email, 3, 160) &&
+      data.role == 'admin' &&
+      data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Portfolio Site Configuration
+    match /site_config/{configId} {
+      allow get: if isValidId(configId) && configId == 'main';
+      allow list: if false;
+      allow create: if isValidId(configId) && configId == 'main' &&
+        isValidSiteConfig(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isValidId(configId) && configId == 'main' &&
+        isValidSiteConfig(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'heroName', 'heroSubtitle', 'heroBio', 'heroImageUrl', 'cvPdfUrl',
+          'aboutTag', 'aboutHeading', 'aboutBio', 'aboutImageUrl',
+          'statProjectsValue', 'statProjectsLabel', 'statYearsValue', 'statYearsLabel',
+          'statSatisfactionValue', 'statSatisfactionLabel',
+          'educationItems', 'processSteps', 'skills', 'moreSkillsTitle', 'moreSkillsSubtitle',
+          'serviceOptions', 'sectionVisibility',
+          'upiId', 'qrCodeUrl', 'advanceAmountText', 'showUpiApps', 'screenshotRequired',
+          'contactEmail', 'contactWhatsapp', 'locationText',
+          'socialGithub', 'socialLinkedin', 'socialInstagram', 'socialYoutube',
+          'copyrightText', 'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if false;
+    }
+
+    // 2. Digital Asset Marketplace Products
+    match /products/{productId} {
+      allow get: if isValidId(productId) && (existing().enabled == true || isAdmin());
+      allow list: if existing().enabled == true || isAdmin();
+      allow create: if isValidId(productId) &&
+        isValidProduct(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isValidId(productId) &&
+        isValidProduct(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'subtitle', 'description', 'price', 'priceDisplay',
+          'category', 'imageUrl', 'demoUrl', 'features', 'enabled', 'sortOrder', 'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if isValidId(productId) && isAdmin();
+    }
+
+    // 3. Live Client Feedback Reviews
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId) && (existing().approved == true || isAdmin());
+      allow list: if existing().approved == true || isAdmin();
+      allow create: if isValidId(reviewId) &&
+        isValidReview(incoming()) &&
+        incoming().createdAt == request.time &&
+        (
+          (incoming().approved == false && incoming().verified == false) ||
+          isAdmin()
+        );
+      allow update: if isValidId(reviewId) &&
+        isValidReview(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'clientName', 'clientRole', 'avatarUrl', 'rating', 'message', 'approved', 'verified'
+        ]) &&
+        isAdmin();
+      allow delete: if isValidId(reviewId) && isAdmin();
+    }
+
+    // 4. Client Leads & Advance Payment Submissions (Strict PII Isolation)
+    match /leads/{leadId} {
+      allow get: if isValidId(leadId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(leadId) &&
+        isValidLead(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().paymentStatus == 'pending' &&
+        incoming().adminNotes == '';
+      allow update: if isValidId(leadId) &&
+        isValidLead(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'paymentStatus', 'advanceAmount', 'adminNotes'
+        ]) &&
+        isAdmin();
+      allow delete: if isValidId(leadId) && isAdmin();
+    }
+
+    // 5. Admins Directory
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && isSignedIn() && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminUid) &&
+        isValidAdminUser(incoming()) &&
+        incoming().createdAt == request.time &&
+        isAdmin();
+      allow update: if isValidId(adminUid) &&
+        isValidAdminUser(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role']) &&
+        isAdmin();
+      allow delete: if isValidId(adminUid) && isAdmin();
+    }
+  }
+}
