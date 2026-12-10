@@ -1,4 +1,4 @@
-# Mandeep Chaudhari — Personal Portfolio & Digital Asset Marketplace
+# Mandeep Chaudhary — Personal Portfolio & Digital Asset Marketplace
 
 A full-stack luxury editorial portfolio, digital asset marketplace, advance UPI booking system, and real-time CMS Admin Control Panel built with React, TypeScript, Tailwind CSS, Express, and Firebase (Firestore & Authentication).
 
