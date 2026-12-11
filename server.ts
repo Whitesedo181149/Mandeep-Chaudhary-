@@ -296,6 +296,257 @@ function broadcastPublicUpdate(): void {
   }
 }
 
+// --- Permanent Cloud Firestore REST Hydration (Survives Container/Server Resets) ---
+interface FirebaseAppletConfig {
+  projectId?: string;
+  firestoreDatabaseId?: string;
+  apiKey?: string;
+}
+
+const FIREBASE_CONFIG: FirebaseAppletConfig = (() => {
+  try {
+    const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      return JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as FirebaseAppletConfig;
+    }
+  } catch {
+    // Ignore missing config
+  }
+  return {};
+})();
+
+function firestoreBaseUrl(): string | null {
+  if (!FIREBASE_CONFIG.projectId || !FIREBASE_CONFIG.firestoreDatabaseId || !FIREBASE_CONFIG.apiKey) {
+    return null;
+  }
+  return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    FIREBASE_CONFIG.projectId
+  )}/databases/${encodeURIComponent(FIREBASE_CONFIG.firestoreDatabaseId)}/documents`;
+}
+
+function decodeFirestoreValue(val: Record<string, unknown> | undefined): unknown {
+  if (!val || typeof val !== 'object') return undefined;
+  if ('stringValue' in val) return val.stringValue;
+  if ('booleanValue' in val) return val.booleanValue;
+  if ('integerValue' in val) return Number(val.integerValue);
+  if ('doubleValue' in val) return Number(val.doubleValue);
+  if ('timestampValue' in val) return val.timestampValue;
+  if ('nullValue' in val) return null;
+  if ('arrayValue' in val) {
+    const arr = (val.arrayValue as { values?: Record<string, unknown>[] })?.values;
+    return Array.isArray(arr) ? arr.map((item) => decodeFirestoreValue(item)) : [];
+  }
+  if ('mapValue' in val) {
+    const fields = (val.mapValue as { fields?: Record<string, Record<string, unknown>> })?.fields;
+    return decodeFirestoreFields(fields);
+  }
+  return undefined;
+}
+
+function decodeFirestoreFields(
+  fields: Record<string, Record<string, unknown>> | undefined
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!fields || typeof fields !== 'object') return out;
+  for (const [k, v] of Object.entries(fields)) {
+    out[k] = decodeFirestoreValue(v);
+  }
+  return out;
+}
+
+function parseTimestampMs(ts: unknown): number {
+  if (!ts) return 0;
+  if (typeof ts === 'string') {
+    const ms = Date.parse(ts);
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  if (typeof ts === 'number' && Number.isFinite(ts)) return ts;
+  return 0;
+}
+
+async function fetchMediaAssetFromFirestore(
+  assetId: string
+): Promise<{ mimeType: string; filename: string; buffer: Buffer } | null> {
+  const base = firestoreBaseUrl();
+  if (!base || !FIREBASE_CONFIG.apiKey) return null;
+  try {
+    const res = await fetch(
+      `${base}/media_assets/${encodeURIComponent(assetId)}?key=${encodeURIComponent(
+        FIREBASE_CONFIG.apiKey
+      )}`
+    );
+    if (!res.ok) return null;
+    const docJson = (await res.json()) as {
+      fields?: Record<string, Record<string, unknown>>;
+    };
+    const decoded = decodeFirestoreFields(docJson.fields);
+    const mimeType = typeof decoded.mimeType === 'string' ? decoded.mimeType : '';
+    const filename = typeof decoded.filename === 'string' ? decoded.filename : `${assetId}.bin`;
+    const dataBase64 = typeof decoded.dataBase64 === 'string' ? decoded.dataBase64 : '';
+    if (!CMS_MIME_EXT[mimeType] || !dataBase64) return null;
+    const buffer = Buffer.from(dataBase64, 'base64');
+    if (buffer.length === 0) return null;
+    return { mimeType, filename, buffer };
+  } catch {
+    return null;
+  }
+}
+
+async function hydrateStoreFromFirestore(): Promise<void> {
+  const base = firestoreBaseUrl();
+  if (!base || !FIREBASE_CONFIG.apiKey) return;
+  const key = encodeURIComponent(FIREBASE_CONFIG.apiKey);
+  let changed = false;
+
+  try {
+    const cfgRes = await fetch(`${base}/site_config/main?key=${key}`);
+    if (cfgRes.ok) {
+      const docJson = (await cfgRes.json()) as {
+        fields?: Record<string, Record<string, unknown>>;
+      };
+      const cloudConfig = decodeFirestoreFields(docJson.fields) as Partial<SiteConfig>;
+      const cloudTs = parseTimestampMs(cloudConfig.updatedAt);
+      const localTs = parseTimestampMs(store.siteConfig.updatedAt);
+      if (cloudConfig.heroName && cloudTs > localTs) {
+        store.siteConfig = {
+          ...store.siteConfig,
+          ...cloudConfig,
+          updatedAt:
+            typeof cloudConfig.updatedAt === 'string'
+              ? cloudConfig.updatedAt
+              : new Date(cloudTs).toISOString(),
+        };
+        changed = true;
+      }
+    }
+  } catch {
+    // Graceful fallback to local store
+  }
+
+  try {
+    const prodRes = await fetch(`${base}:runQuery?key=${key}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'products' }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'enabled' },
+              op: 'EQUAL',
+              value: { booleanValue: true },
+            },
+          },
+          limit: 50,
+        },
+      }),
+    });
+    if (prodRes.ok) {
+      const rows = (await prodRes.json()) as Array<{
+        document?: { name: string; fields?: Record<string, Record<string, unknown>> };
+      }>;
+      const cloudProducts: MarketplaceProduct[] = rows
+        .filter((r) => r.document?.fields)
+        .map((r) => {
+          const id = r.document!.name.split('/').pop() || generateId('prod');
+          const d = decodeFirestoreFields(r.document!.fields);
+          return {
+            id,
+            title: String(d.title || ''),
+            subtitle: String(d.subtitle || ''),
+            description: String(d.description || ''),
+            price: Number(d.price || 0),
+            priceDisplay: String(d.priceDisplay || ''),
+            category: String(d.category || 'Website Development'),
+            imageUrl: String(d.imageUrl || ''),
+            demoUrl: String(d.demoUrl || ''),
+            features: Array.isArray(d.features) ? d.features.map(String) : [],
+            enabled: Boolean(d.enabled),
+            sortOrder: Number(d.sortOrder || 0),
+            updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : undefined,
+          };
+        })
+        .filter((p) => p.title.length > 0);
+
+      if (cloudProducts.length > 0) {
+        const latestCloudProdTs = Math.max(
+          ...cloudProducts.map((p) => parseTimestampMs(p.updatedAt))
+        );
+        const latestLocalProdTs = Math.max(
+          0,
+          ...store.products.map((p) => parseTimestampMs(p.updatedAt))
+        );
+        if (latestCloudProdTs > latestLocalProdTs) {
+          store.products = cloudProducts.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+          changed = true;
+        }
+      }
+    }
+  } catch {
+    // Ignore product hydration errors
+  }
+
+  try {
+    const revRes = await fetch(`${base}:runQuery?key=${key}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'reviews' }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'approved' },
+              op: 'EQUAL',
+              value: { booleanValue: true },
+            },
+          },
+          limit: 50,
+        },
+      }),
+    });
+    if (revRes.ok) {
+      const rows = (await revRes.json()) as Array<{
+        document?: { name: string; fields?: Record<string, Record<string, unknown>> };
+      }>;
+      const cloudReviews: ClientReview[] = rows
+        .filter((r) => r.document?.fields)
+        .map((r) => {
+          const id = r.document!.name.split('/').pop() || generateId('rev');
+          const d = decodeFirestoreFields(r.document!.fields);
+          return {
+            id,
+            clientName: String(d.clientName || ''),
+            clientRole: String(d.clientRole || ''),
+            avatarUrl: String(d.avatarUrl || ''),
+            rating: Number(d.rating || 5),
+            message: String(d.message || ''),
+            approved: Boolean(d.approved),
+            verified: Boolean(d.verified),
+            createdAt: typeof d.createdAt === 'string' ? d.createdAt : undefined,
+          };
+        })
+        .filter((r) => r.clientName.length > 0);
+
+      if (cloudReviews.length > 0) {
+        const merged = new Map<string, ClientReview>();
+        store.reviews.forEach((r) => merged.set(r.id, r));
+        cloudReviews.forEach((r) => merged.set(r.id, r));
+        if (merged.size !== store.reviews.length) {
+          store.reviews = Array.from(merged.values());
+          changed = true;
+        }
+      }
+    }
+  } catch {
+    // Ignore review hydration errors
+  }
+
+  if (changed) {
+    saveStore();
+    console.log('Restored permanent CMS state from Cloud Firestore.');
+  }
+}
+
 // --- Safe URL & Input Helpers ---
 function sanitizeString(input: unknown, maxLen: number): string {
   if (typeof input !== 'string') return '';
@@ -831,9 +1082,20 @@ async function startServer() {
     });
   });
 
-  // Dynamic CV PDF download
-  app.get('/api/cv/download', (_req, res) => {
+  // Dynamic CV PDF download (supports local uploads AND permanent Cloud Firestore /api/media/ assets)
+  app.get('/api/cv/download', async (_req, res) => {
     const customUrl = store.siteConfig.cvPdfUrl;
+    if (customUrl && customUrl.startsWith('/api/media/')) {
+      const assetId = customUrl.slice('/api/media/'.length).replace(/[^a-zA-Z0-9_-]/g, '');
+      if (assetId) {
+        const media = await fetchMediaAssetFromFirestore(assetId);
+        if (media && media.mimeType === 'application/pdf') {
+          res.setHeader('Content-Type', 'application/pdf');
+          res.setHeader('Content-Disposition', 'attachment; filename="Mandeep_Chaudhary_CV.pdf"');
+          return res.send(media.buffer);
+        }
+      }
+    }
     if (customUrl && customUrl.startsWith('/uploads/cms/')) {
       const filename = path.basename(customUrl);
       const resolved = path.resolve(UPLOADS_CMS_DIR, filename);
@@ -847,6 +1109,56 @@ async function startServer() {
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', 'attachment; filename="Mandeep_Chaudhary_CV.pdf"');
     return res.send(pdfBuf);
+  });
+
+  // Permanent Cloud-Backed Media Endpoint (auto-recovers from Firestore even after server reset)
+  app.get('/api/media/:assetId', async (req, res) => {
+    const rawId = req.params.assetId || '';
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(rawId)) {
+      return res.status(400).end();
+    }
+
+    const cacheMetaPath = path.resolve(UPLOADS_CMS_DIR, `${rawId}.meta.json`);
+    const cacheBinPath = path.resolve(UPLOADS_CMS_DIR, `${rawId}.bin`);
+    if (
+      cacheMetaPath.startsWith(UPLOADS_CMS_DIR + path.sep) &&
+      cacheBinPath.startsWith(UPLOADS_CMS_DIR + path.sep) &&
+      fs.existsSync(cacheMetaPath) &&
+      fs.existsSync(cacheBinPath)
+    ) {
+      try {
+        const meta = JSON.parse(fs.readFileSync(cacheMetaPath, 'utf-8')) as { mimeType?: string };
+        if (meta.mimeType && CMS_MIME_EXT[meta.mimeType]) {
+          res.setHeader('Content-Type', meta.mimeType);
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          return res.sendFile(cacheBinPath);
+        }
+      } catch {
+        // Fall through to Cloud Firestore fetch
+      }
+    }
+
+    const media = await fetchMediaAssetFromFirestore(rawId);
+    if (!media) {
+      return res.status(404).end();
+    }
+
+    try {
+      fs.writeFileSync(cacheBinPath, media.buffer);
+      fs.writeFileSync(
+        cacheMetaPath,
+        JSON.stringify({ mimeType: media.mimeType, filename: media.filename }),
+        'utf-8'
+      );
+    } catch {
+      // Non-fatal if disk cache write fails
+    }
+
+    res.setHeader('Content-Type', media.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    return res.send(media.buffer);
   });
 
   // Dynamic default QR code SVG & sample receipt SVG
@@ -885,6 +1197,55 @@ async function startServer() {
       reviews: store.reviews,
       leads: store.leads,
       adminEmail: adminAuthRecord.email,
+    });
+  });
+
+  // Admin full-state restore endpoint (hydrates a freshly reset server from permanent Cloud Firestore / Admin snapshot)
+  app.post('/api/admin/hydrate', requireAdmin, (req, res) => {
+    const body = req.body as Partial<CmsStore>;
+    if (!body || typeof body !== 'object') {
+      return res.status(400).json({ error: 'Invalid hydrate payload.' });
+    }
+    let updated = false;
+    if (body.siteConfig && typeof body.siteConfig === 'object') {
+      const incomingTs = parseTimestampMs(body.siteConfig.updatedAt);
+      const currentTs = parseTimestampMs(store.siteConfig.updatedAt);
+      if (incomingTs >= currentTs) {
+        store.siteConfig = {
+          ...store.siteConfig,
+          ...body.siteConfig,
+          updatedAt:
+            typeof body.siteConfig.updatedAt === 'string'
+              ? body.siteConfig.updatedAt
+              : new Date().toISOString(),
+        };
+        updated = true;
+      }
+    }
+    if (Array.isArray(body.products) && body.products.length > 0) {
+      store.products = body.products;
+      updated = true;
+    }
+    if (Array.isArray(body.reviews) && body.reviews.length > 0) {
+      store.reviews = body.reviews;
+      updated = true;
+    }
+    if (Array.isArray(body.leads) && body.leads.length > 0) {
+      const merged = new Map<string, ClientLead>();
+      store.leads.forEach((l) => merged.set(l.id, l));
+      body.leads.forEach((l) => merged.set(l.id, l));
+      store.leads = Array.from(merged.values());
+      updated = true;
+    }
+    if (updated) {
+      saveStore();
+    }
+    return res.json({
+      ok: true,
+      siteConfig: store.siteConfig,
+      products: store.products,
+      reviews: store.reviews,
+      leads: store.leads,
     });
   });
 
@@ -1044,6 +1405,9 @@ async function startServer() {
     saveStore();
     return res.json({ ok: true });
   });
+
+  // Restore permanent Cloud Firestore state on startup before serving requests
+  await hydrateStoreFromFirestore();
 
   // --- Vite Dev / Production Static Serving ---
   const distDir = path.resolve(__dirname, 'dist');

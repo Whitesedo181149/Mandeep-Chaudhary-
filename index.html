@@ -24,6 +24,31 @@
   </head>
   <body class="bg-[#F5F1EB] text-[#1F1916] antialiased selection:bg-[#5C1D24] selection:text-[#FAF8F5]">
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script>
+      window.__bootGhPagesFallback = function () {
+        if (window.__MC_APP_BOOTED__ || window.__MC_FALLBACK_LOADED__) return;
+        window.__MC_FALLBACK_LOADED__ = true;
+        var link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = './assets/gh-pages/app.css';
+        document.head.appendChild(link);
+        var s = document.createElement('script');
+        s.type = 'module';
+        s.src = './assets/gh-pages/app.js';
+        document.body.appendChild(s);
+      };
+      if (window.location.hostname.endsWith('github.io')) {
+        setTimeout(function () {
+          if (!window.__MC_APP_BOOTED__) {
+            window.__bootGhPagesFallback();
+          }
+        }, 600);
+      }
+    </script>
+    <script
+      type="module"
+      src="/src/main.tsx"
+      onerror="window.__bootGhPagesFallback && window.__bootGhPagesFallback()"
+    ></script>
   </body>
 </html>

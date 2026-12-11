@@ -48,6 +48,7 @@ service cloud.firestore {
       return val is string && val.size() <= maxLen && (
         val == '' ||
         val.matches('^/.*') ||
+        val.matches('^#.*') ||
         val.matches('^https://.*') ||
         val.matches('^http://.*')
       );
@@ -210,6 +211,21 @@ service cloud.firestore {
       data.createdAt is timestamp;
     }
 
+    function isValidMediaAsset(data) {
+      return data.keys().hasAll(['mimeType', 'filename', 'dataBase64', 'updatedAt']) &&
+      data.keys().hasOnly(['mimeType', 'filename', 'dataBase64', 'updatedAt']) &&
+      (
+        data.mimeType == 'image/png' ||
+        data.mimeType == 'image/jpeg' ||
+        data.mimeType == 'image/webp' ||
+        data.mimeType == 'image/svg+xml' ||
+        data.mimeType == 'application/pdf'
+      ) &&
+      isValidString(data.filename, 1, 180) &&
+      isValidString(data.dataBase64, 4, 900000) &&
+      data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // 1. Portfolio Site Configuration
@@ -312,6 +328,24 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role']) &&
         isAdmin();
       allow delete: if isValidId(adminUid) && isAdmin();
+    }
+
+    // 6. Permanent Cloud CMS Media Assets (Get-Only Public Read, Admin-Only Write)
+    match /media_assets/{assetId} {
+      allow get: if isValidId(assetId);
+      allow list: if false;
+      allow create: if isValidId(assetId) &&
+        isValidMediaAsset(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isValidId(assetId) &&
+        isValidMediaAsset(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'mimeType', 'filename', 'dataBase64', 'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if isValidId(assetId) && isAdmin();
     }
   }
 }

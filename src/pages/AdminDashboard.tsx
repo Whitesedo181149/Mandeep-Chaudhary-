@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   BadgeCheck,
   CheckCircle2,
+  Cloud,
+  CloudOff,
   ExternalLink,
   Eye,
   FileCheck2,
@@ -10,9 +12,11 @@ import {
   LayoutDashboard,
   Lock,
   LogOut,
+  MapPin,
   MessageCircle,
   MessageSquareQuote,
   QrCode,
+  RefreshCw,
   Search,
   ShoppingBag,
   SlidersHorizontal,
@@ -24,6 +28,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  ContactLocationEditor,
   HeroAboutEditor,
   MarketplaceEditor,
   PaymentQrEditor,
@@ -40,6 +45,7 @@ interface AdminDashboardProps {
 type AdminTab =
   | 'overview'
   | 'hero'
+  | 'contact'
   | 'toggles'
   | 'skills'
   | 'marketplace'
@@ -57,9 +63,13 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
     isAdminAuthenticated,
     adminEmail,
     firebaseUser,
+    isCloudSyncActive,
+    cloudSyncBusy,
+    lastCloudSavedAt,
     loginWithGoogle,
     logoutAdmin,
     changeAdminCredentials,
+    syncAllToCloud,
     saveSiteConfig,
     createProduct,
     updateProduct,
@@ -112,7 +122,11 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
     setSaving(true);
     try {
       await saveSiteConfig(override || draft);
-      notify('Live portfolio updated and synced!');
+      notify(
+        isCloudSyncActive
+          ? 'Saved permanently to Cloud Database & Live Homepage!'
+          : 'Saved to Live Homepage! Enable Permanent Cloud Save to survive server resets.'
+      );
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to save changes.');
     } finally {
@@ -207,6 +221,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
     { id: 'overview', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'leads', label: 'Leads & Payments', icon: <Users className="w-4 h-4" />, badge: kpis.pendingCount || undefined },
     { id: 'hero', label: 'Hero, About & CV', icon: <UserCog className="w-4 h-4" /> },
+    { id: 'contact', label: 'Contact & Location', icon: <MapPin className="w-4 h-4" /> },
     { id: 'toggles', label: 'Sections & Services', icon: <SlidersHorizontal className="w-4 h-4" /> },
     { id: 'skills', label: 'Skills & Education', icon: <Layers className="w-4 h-4" /> },
     { id: 'marketplace', label: 'Marketplace Assets', icon: <ShoppingBag className="w-4 h-4" /> },
@@ -294,17 +309,31 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            {!firebaseUser && (
+            {isCloudSyncActive ? (
+              <button
+                type="button"
+                disabled={cloudSyncBusy}
+                onClick={async () => {
+                  const res = await syncAllToCloud();
+                  notify(res.message);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#166534]/30 bg-[#166534]/10 hover:bg-[#166534]/15 text-xs font-semibold text-[#166534] cursor-pointer whitespace-nowrap disabled:opacity-60"
+              >
+                <Cloud className="w-3.5 h-3.5" />
+                <span>{cloudSyncBusy ? 'Syncing...' : 'Cloud Saved'}</span>
+              </button>
+            ) : (
               <button
                 type="button"
                 onClick={async () => {
                   const res = await loginWithGoogle();
-                  if (res.ok) notify('Firebase Firestore cloud sync connected!');
+                  if (res.ok) notify('Permanent Cloud Save (Firestore) connected & syncing!');
                   else if (res.error) notify(res.error);
                 }}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DED5C8] bg-white hover:bg-[#F5F1EB] text-xs font-medium text-[#1F1916] cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#5C1D24]/30 bg-[#5C1D24] hover:bg-[#451319] text-xs font-semibold text-[#FAF8F5] cursor-pointer whitespace-nowrap shadow-sm"
               >
-                <span>Connect Firebase Sync</span>
+                <Cloud className="w-3.5 h-3.5" />
+                <span>Enable Cloud Save</span>
               </button>
             )}
             <button
@@ -338,6 +367,71 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
         )}
 
         <main className="p-5 sm:p-8 max-w-6xl w-full mx-auto space-y-6">
+          {/* Permanent Cloud Persistence Banner */}
+          {isCloudSyncActive ? (
+            <div className="bg-[#FAF8F5] border border-[#166534]/25 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-xs">
+                <span className="w-8 h-8 rounded-lg bg-[#166534]/12 text-[#166534] flex items-center justify-center shrink-0">
+                  <Cloud className="w-4 h-4" />
+                </span>
+                <div>
+                  <p className="font-semibold text-[#1F1916]">
+                    Permanent Cloud Storage Active (Survives Server Reset)
+                  </p>
+                  <p className="text-[11px] text-[#6E625B]">
+                    Connected as {firebaseUser?.email} &bull; Every edit &amp; photo upload is locked permanently in Cloud Firestore
+                    {lastCloudSavedAt
+                      ? ` • Last cloud save: ${new Date(lastCloudSavedAt).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}`
+                      : ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={cloudSyncBusy}
+                onClick={async () => {
+                  const res = await syncAllToCloud();
+                  notify(res.message);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DED5C8] bg-white hover:bg-[#F5F1EB] text-xs font-semibold text-[#1F1916] cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 text-[#5C1D24] ${cloudSyncBusy ? 'animate-spin' : ''}`} />
+                <span>{cloudSyncBusy ? 'Syncing...' : 'Sync All to Cloud Now'}</span>
+              </button>
+            </div>
+          ) : (
+            <div className="bg-[#FAF8F5] border border-[#B45309]/35 rounded-xl px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 text-xs">
+                <span className="w-8 h-8 rounded-lg bg-[#B45309]/12 text-[#B45309] flex items-center justify-center shrink-0">
+                  <CloudOff className="w-4 h-4" />
+                </span>
+                <div>
+                  <p className="font-semibold text-[#1F1916]">
+                    Permanent Cloud Save Not Connected Yet
+                  </p>
+                  <p className="text-[11px] text-[#6E625B]">
+                    1-click Google verify karein taaki aapke saare Admin changes, photos, aur settings server reset hone par bhi permanently save rahein.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await loginWithGoogle();
+                  if (res.ok) notify('Permanent Cloud Save activated! Syncing all changes...');
+                  else if (res.error) notify(res.error);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#5C1D24] hover:bg-[#451319] text-xs font-semibold text-[#FAF8F5] cursor-pointer shadow-sm"
+              >
+                <Cloud className="w-3.5 h-3.5" />
+                <span>Connect Permanent Cloud Save</span>
+              </button>
+            </div>
+          )}
+
           {/* TAB 1: OVERVIEW */}
           {activeTab === 'overview' && (
             <div className="space-y-6">
@@ -531,6 +625,16 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
               saving={saving}
               uploadAdminFile={uploadAdminFile}
               notify={notify}
+            />
+          )}
+
+          {/* TAB 2B: CONTACT & LOCATION */}
+          {activeTab === 'contact' && (
+            <ContactLocationEditor
+              draft={draft}
+              setDraft={setDraft}
+              onSave={handleSaveConfig}
+              saving={saving}
             />
           )}
 

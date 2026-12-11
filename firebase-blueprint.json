@@ -129,6 +129,22 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["email", "role", "createdAt"]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Permanent cloud-backed uploaded CMS asset (hero/about photo, marketplace image, QR code, or CV PDF) so uploads survive server resets.",
+      "type": "object",
+      "properties": {
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/png", "image/jpeg", "image/webp", "image/svg+xml", "application/pdf"],
+          "maxLength": 60
+        },
+        "filename": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "dataBase64": { "type": "string", "minLength": 4, "maxLength": 900000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mimeType", "filename", "dataBase64", "updatedAt"]
     }
   },
   "firestore": {
@@ -151,6 +167,10 @@
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminUser" },
       "description": "Admin role directory for RBAC checks."
+    },
+    "/media_assets/{assetId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Publicly readable (get-only, no list) uploaded CMS media assets; strictly admin-only create/update/delete."
     }
   }
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, CheckCircle2, Copy, Image as ImageIcon, Loader2, Upload, X } from 'lucide-react';
+import { Check, CheckCircle2, Copy, Image as ImageIcon, Loader2, Mail, MapPin, Phone, Upload, X } from 'lucide-react';
 import { usePortfolio } from '../context/PortfolioContext.tsx';
 import type { MarketplaceProduct } from '../types.ts';
 
@@ -171,6 +171,66 @@ export function ContactBookingSection({
             Fill in the details below to hire me, scan the QR code to make an advance booking payment,
             and upload your payment screenshot to confirm your priority slot.
           </p>
+
+          {(siteConfig.contactEmail || siteConfig.contactWhatsapp || siteConfig.locationText) && (
+            <div className="mt-6 grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {siteConfig.contactEmail && (
+                <a
+                  href={`mailto:${siteConfig.contactEmail}`}
+                  className="editorial-card rounded-xl px-4 py-3.5 flex items-center gap-3 hover:border-[#5C1D24]/40 transition-colors"
+                >
+                  <span className="w-9 h-9 rounded-lg bg-[#5C1D24]/10 text-[#5C1D24] flex items-center justify-center shrink-0">
+                    <Mail className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#6E625B]">
+                      Email
+                    </div>
+                    <div className="text-xs sm:text-sm font-medium text-[#1F1916] truncate">
+                      {siteConfig.contactEmail}
+                    </div>
+                  </div>
+                </a>
+              )}
+
+              {siteConfig.contactWhatsapp && (
+                <a
+                  href={`https://wa.me/${siteConfig.contactWhatsapp.replace(/[^0-9]/g, '')}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="editorial-card rounded-xl px-4 py-3.5 flex items-center gap-3 hover:border-[#5C1D24]/40 transition-colors"
+                >
+                  <span className="w-9 h-9 rounded-lg bg-[#5C1D24]/10 text-[#5C1D24] flex items-center justify-center shrink-0">
+                    <Phone className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#6E625B]">
+                      WhatsApp / Phone
+                    </div>
+                    <div className="text-xs sm:text-sm font-medium text-[#1F1916] truncate">
+                      {siteConfig.contactWhatsapp}
+                    </div>
+                  </div>
+                </a>
+              )}
+
+              {siteConfig.locationText && (
+                <div className="editorial-card rounded-xl px-4 py-3.5 flex items-center gap-3 sm:col-span-2 lg:col-span-1">
+                  <span className="w-9 h-9 rounded-lg bg-[#5C1D24]/10 text-[#5C1D24] flex items-center justify-center shrink-0">
+                    <MapPin className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#6E625B]">
+                      Location
+                    </div>
+                    <div className="text-xs sm:text-sm font-medium text-[#1F1916] truncate">
+                      {siteConfig.locationText}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <form onSubmit={handleSubmit} className="editorial-card rounded-2xl p-6 sm:p-8 lg:p-10">

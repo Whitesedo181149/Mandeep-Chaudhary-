@@ -3,7 +3,11 @@ import {
   ArrowDown,
   ArrowUp,
   FileText,
+  Globe,
   Loader2,
+  Mail,
+  MapPin,
+  Phone,
   Plus,
   RotateCcw,
   Save,
@@ -211,7 +215,7 @@ export function HeroAboutEditor({
                 </p>
                 <a
                   href="/api/cv/download"
-                  download="Mandeep_Chaudhari_CV.pdf"
+                  download="Mandeep_Chaudhary_CV.pdf"
                   className="mt-2 inline-block text-xs font-semibold text-[#5C1D24] hover:underline"
                 >
                   Test Download PDF
@@ -324,7 +328,7 @@ export function HeroAboutEditor({
           </div>
         </div>
 
-        <div className="grid md:grid-cols-2 gap-4 pt-3 border-t border-[#EFE9E0]">
+        <div className="grid md:grid-cols-3 gap-4 pt-3 border-t border-[#EFE9E0]">
           <div>
             <label className="block text-xs font-semibold text-[#1F1916] mb-1.5">Public Contact Email</label>
             <input
@@ -335,14 +339,27 @@ export function HeroAboutEditor({
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#1F1916] mb-1.5">Location Line</label>
+            <label className="block text-xs font-semibold text-[#1F1916] mb-1.5">Mobile / WhatsApp Number</label>
+            <input
+              type="text"
+              value={draft.contactWhatsapp}
+              onChange={(e) => setDraft({ ...draft, contactWhatsapp: e.target.value })}
+              placeholder="+91 98765 43210"
+              className="w-full px-3.5 py-2 rounded-lg bg-white border border-[#DED5C8] text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-[#1F1916] mb-1.5">Location / Address</label>
             <input
               type="text"
               value={draft.locationText}
               onChange={(e) => setDraft({ ...draft, locationText: e.target.value })}
+              placeholder="City, State, Country"
               className="w-full px-3.5 py-2 rounded-lg bg-white border border-[#DED5C8] text-sm"
             />
           </div>
+        </div>
+        <div className="grid md:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-semibold text-[#1F1916] mb-1.5">GitHub URL</label>
             <input
@@ -1399,3 +1416,243 @@ export function PaymentQrEditor({
     </div>
   );
 }
+
+interface ContactLocationEditorProps {
+  draft: SiteConfig;
+  setDraft: React.Dispatch<React.SetStateAction<SiteConfig>>;
+  onSave: (override?: SiteConfig) => Promise<void>;
+  saving: boolean;
+}
+
+export function ContactLocationEditor({
+  draft,
+  setDraft,
+  onSave,
+  saving,
+}: ContactLocationEditorProps) {
+  return (
+    <div className="space-y-6">
+      <div className="grid lg:grid-cols-12 gap-6">
+        {/* Left: Contact & Location Fields */}
+        <div className="lg:col-span-7 bg-[#FAF8F5] border border-[#E5DDD2] rounded-xl p-6 space-y-5">
+          <div>
+            <h2 className="font-editorial text-xl font-semibold text-[#1F1916]">
+              Contact &amp; Location Details
+            </h2>
+            <p className="text-xs text-[#6E625B] mt-1">
+              Edit your public email, WhatsApp/phone number, office/city location, and footer copyright. Changes update live on both the Contact section and Footer.
+            </p>
+          </div>
+
+          <div className="space-y-4">
+            <div>
+              <label
+                htmlFor="cms-contact-email"
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#1F1916] mb-1.5"
+              >
+                <Mail className="w-3.5 h-3.5 text-[#5C1D24]" />
+                <span>Public Contact Email</span>
+              </label>
+              <input
+                id="cms-contact-email"
+                type="email"
+                value={draft.contactEmail}
+                onChange={(e) => setDraft({ ...draft, contactEmail: e.target.value })}
+                placeholder="contact@example.com"
+                className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#DED5C8] text-sm text-[#1F1916]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="cms-contact-whatsapp"
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#1F1916] mb-1.5"
+              >
+                <Phone className="w-3.5 h-3.5 text-[#5C1D24]" />
+                <span>Mobile / WhatsApp Number</span>
+              </label>
+              <input
+                id="cms-contact-whatsapp"
+                type="text"
+                value={draft.contactWhatsapp}
+                onChange={(e) => setDraft({ ...draft, contactWhatsapp: e.target.value })}
+                placeholder="+91 98765 43210"
+                className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#DED5C8] text-sm text-[#1F1916]"
+              />
+              <p className="mt-1 text-[11px] text-[#6E625B]">
+                Visitors can click this number directly to message you on WhatsApp.
+              </p>
+            </div>
+
+            <div>
+              <label
+                htmlFor="cms-location-text"
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#1F1916] mb-1.5"
+              >
+                <MapPin className="w-3.5 h-3.5 text-[#5C1D24]" />
+                <span>Location / Address</span>
+              </label>
+              <input
+                id="cms-location-text"
+                type="text"
+                value={draft.locationText}
+                onChange={(e) => setDraft({ ...draft, locationText: e.target.value })}
+                placeholder="e.g. New Delhi, India — Available Worldwide"
+                className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#DED5C8] text-sm text-[#1F1916]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="cms-copyright-text"
+                className="block text-xs font-semibold text-[#1F1916] mb-1.5"
+              >
+                Footer Copyright Line
+              </label>
+              <input
+                id="cms-copyright-text"
+                type="text"
+                value={draft.copyrightText}
+                onChange={(e) => setDraft({ ...draft, copyrightText: e.target.value })}
+                placeholder="© 2025 Mandeep Chaudhary. All rights reserved."
+                className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#DED5C8] text-sm text-[#1F1916]"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Live Preview Card */}
+        <div className="lg:col-span-5 bg-[#FAF8F5] border border-[#E5DDD2] rounded-xl p-6 flex flex-col justify-between space-y-5">
+          <div>
+            <p className="text-[11px] font-semibold tracking-[0.12em] uppercase text-[#5C1D24]">
+              Live Website Preview
+            </p>
+            <h3 className="font-editorial text-lg font-semibold text-[#1F1916] mt-1">
+              How Clients See Your Contact Details
+            </h3>
+            <p className="text-xs text-[#6E625B] mt-1">
+              Shown in the Contact &amp; Booking section and Footer across your site.
+            </p>
+
+            <div className="mt-5 space-y-3">
+              <div className="p-3.5 rounded-xl bg-white border border-[#E5DDD2] flex items-start gap-3">
+                <span className="w-8 h-8 rounded-lg bg-[#5C1D24]/10 text-[#5C1D24] flex items-center justify-center shrink-0">
+                  <Mail className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#6E625B]">
+                    Email
+                  </div>
+                  <div className="text-sm font-medium text-[#1F1916] break-all">
+                    {draft.contactEmail || 'Not set'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-white border border-[#E5DDD2] flex items-start gap-3">
+                <span className="w-8 h-8 rounded-lg bg-[#5C1D24]/10 text-[#5C1D24] flex items-center justify-center shrink-0">
+                  <Phone className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#6E625B]">
+                    Phone / WhatsApp
+                  </div>
+                  <div className="text-sm font-medium text-[#1F1916]">
+                    {draft.contactWhatsapp || 'Not set'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-white border border-[#E5DDD2] flex items-start gap-3">
+                <span className="w-8 h-8 rounded-lg bg-[#5C1D24]/10 text-[#5C1D24] flex items-center justify-center shrink-0">
+                  <MapPin className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#6E625B]">
+                    Location
+                  </div>
+                  <div className="text-sm font-medium text-[#1F1916]">
+                    {draft.locationText || 'Not set'}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-[#EFE9E0] text-xs text-[#6E625B]">
+            {draft.copyrightText || `© ${new Date().getFullYear()} ${draft.heroName}`}
+          </div>
+        </div>
+      </div>
+
+      {/* Social Media Links */}
+      <div className="bg-[#FAF8F5] border border-[#E5DDD2] rounded-xl p-6 space-y-4">
+        <div className="flex items-center gap-2">
+          <Globe className="w-4 h-4 text-[#5C1D24]" />
+          <h3 className="font-editorial text-lg font-semibold text-[#1F1916]">
+            Social Media Links (Footer)
+          </h3>
+        </div>
+        <p className="text-xs text-[#6E625B]">
+          Leave a link blank if you want to hide that icon from the footer.
+        </p>
+
+        <div className="grid md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-semibold text-[#1F1916] mb-1.5">GitHub URL</label>
+            <input
+              type="url"
+              value={draft.socialGithub}
+              onChange={(e) => setDraft({ ...draft, socialGithub: e.target.value })}
+              placeholder="https://github.com/username"
+              className="w-full px-3.5 py-2 rounded-lg bg-white border border-[#DED5C8] text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-[#1F1916] mb-1.5">LinkedIn URL</label>
+            <input
+              type="url"
+              value={draft.socialLinkedin}
+              onChange={(e) => setDraft({ ...draft, socialLinkedin: e.target.value })}
+              placeholder="https://linkedin.com/in/username"
+              className="w-full px-3.5 py-2 rounded-lg bg-white border border-[#DED5C8] text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-[#1F1916] mb-1.5">Instagram URL</label>
+            <input
+              type="url"
+              value={draft.socialInstagram}
+              onChange={(e) => setDraft({ ...draft, socialInstagram: e.target.value })}
+              placeholder="https://instagram.com/username"
+              className="w-full px-3.5 py-2 rounded-lg bg-white border border-[#DED5C8] text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-[#1F1916] mb-1.5">YouTube URL</label>
+            <input
+              type="url"
+              value={draft.socialYoutube}
+              onChange={(e) => setDraft({ ...draft, socialYoutube: e.target.value })}
+              placeholder="https://youtube.com/@channel"
+              className="w-full px-3.5 py-2 rounded-lg bg-white border border-[#DED5C8] text-sm"
+            />
+          </div>
+        </div>
+
+        <div className="pt-4 border-t border-[#EFE9E0] flex justify-end">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => onSave()}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#5C1D24] hover:bg-[#451319] text-[#FAF8F5] text-xs font-semibold cursor-pointer disabled:opacity-60"
+          >
+            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+            <span>Save &amp; Publish Contact &amp; Location</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+

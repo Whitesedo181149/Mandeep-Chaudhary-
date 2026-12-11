@@ -14,6 +14,7 @@ import {
   Menu,
   MessageSquare,
   PenTool,
+  Phone,
   Rocket,
   SearchCheck,
   ShieldCheck,
@@ -811,17 +812,32 @@ export function PortfolioHome({ onNavigate }: PortfolioHomeProps) {
                 <span className="text-[#5C1D24]">&bull;</span>
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs sm:text-sm text-[#6E625B]">
-                <a
-                  href={`mailto:${siteConfig.contactEmail}`}
-                  className="inline-flex items-center gap-1.5 hover:text-[#5C1D24] transition-colors"
-                >
-                  <Mail className="w-3.5 h-3.5 text-[#5C1D24]" />
-                  <span>{siteConfig.contactEmail}</span>
-                </a>
-                <span className="inline-flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-[#5C1D24]" />
-                  <span>{siteConfig.locationText}</span>
-                </span>
+                {siteConfig.contactEmail && (
+                  <a
+                    href={`mailto:${siteConfig.contactEmail}`}
+                    className="inline-flex items-center gap-1.5 hover:text-[#5C1D24] transition-colors"
+                  >
+                    <Mail className="w-3.5 h-3.5 text-[#5C1D24]" />
+                    <span>{siteConfig.contactEmail}</span>
+                  </a>
+                )}
+                {siteConfig.contactWhatsapp && (
+                  <a
+                    href={`https://wa.me/${siteConfig.contactWhatsapp.replace(/[^0-9]/g, '')}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 hover:text-[#5C1D24] transition-colors"
+                  >
+                    <Phone className="w-3.5 h-3.5 text-[#5C1D24]" />
+                    <span>{siteConfig.contactWhatsapp}</span>
+                  </a>
+                )}
+                {siteConfig.locationText && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-[#5C1D24]" />
+                    <span>{siteConfig.locationText}</span>
+                  </span>
+                )}
               </div>
             </div>
 
