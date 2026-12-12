@@ -267,6 +267,9 @@ interface PortfolioContextValue {
   authReady: boolean;
   isCloudSyncActive: boolean;
   cloudSyncBusy: boolean;
+  cloudConnecting: boolean;
+  cloudError: string;
+  clearCloudError: () => void;
   lastCloudSavedAt: string;
   // Actions
   requestLoginOtp: (
@@ -351,7 +354,11 @@ function readLocalBackup(): LocalBackupSnapshot | null {
 export function PortfolioProvider({ children }: { children: React.ReactNode }) {
   const [siteConfig, setSiteConfig] = useState<SiteConfig>(() => {
     const local = readLocalBackup();
-    return normalizeSiteConfigUrls(local?.siteConfig || DEFAULT_SITE_CONFIG);
+    const localTs = toTimestampMillis(local?.siteConfig?.updatedAt);
+    if (local?.siteConfig && localTs > DEFAULT_SEED_TS) {
+      return normalizeSiteConfigUrls(local.siteConfig);
+    }
+    return normalizeSiteConfigUrls(DEFAULT_SITE_CONFIG);
   });
   const [products, setProducts] = useState<MarketplaceProduct[]>(() => {
     const local = readLocalBackup();
@@ -384,12 +391,15 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [cloudSyncBusy, setCloudSyncBusy] = useState(false);
+  const [cloudConnecting, setCloudConnecting] = useState(false);
+  const [cloudError, setCloudError] = useState('');
   const [lastCloudSavedAt, setLastCloudSavedAt] = useState('');
 
   // In-memory session token (never persisted to localStorage)
   const memoryTokenRef = useRef<string | null>(null);
   const broadcastRef = useRef<BroadcastChannel | null>(null);
   const cloudReconciledRef = useRef(false);
+  const popupInFlightRef = useRef(false);
 
   const isFirebaseAdmin =
     Boolean(firebaseUser?.emailVerified) &&
@@ -523,7 +533,22 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     if (candidates.length > 0) {
       candidates.sort((a, b) => toTimestampMillis(b.updatedAt) - toTimestampMillis(a.updatedAt));
       const winner = candidates[0];
-      setSiteConfig(winner);
+      setSiteConfig((prev) => {
+        const winnerTs = toTimestampMillis(winner.updatedAt);
+        const prevTs = toTimestampMillis(prev.updatedAt);
+        if (winnerTs < prevTs) return prev;
+        if (
+          winnerTs === prevTs &&
+          winner.contactEmail === prev.contactEmail &&
+          winner.contactWhatsapp === prev.contactWhatsapp &&
+          winner.locationText === prev.locationText &&
+          winner.heroName === prev.heroName &&
+          winner.copyrightText === prev.copyrightText
+        ) {
+          return prev;
+        }
+        return winner;
+      });
       saveLocalBackup({ siteConfig: winner });
       if (cloudConfig && toTimestampMillis(cloudConfig.updatedAt) > 0) {
         setLastCloudSavedAt(cloudConfig.updatedAt || '');
@@ -663,14 +688,44 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     };
   }, [fetchPublicPortfolio]);
 
-  // 2. Firebase Auth state listener (for permanent Cloud Firestore writes)
+  // 2. Firebase Auth state listener & live public Cloud Firestore site_config listener
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
+    const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
+      if (user && ALLOWED_ADMIN_EMAILS.includes(user.email?.toLowerCase() || '')) {
+        setCloudError('');
+      }
     });
-    return unsubscribe;
-  }, []);
+
+    const unsubscribeSiteConfig = onSnapshot(
+      doc(db, 'site_config', 'main'),
+      (snap) => {
+        if (!snap.exists()) return;
+        const raw = snap.data() as Record<string, unknown>;
+        const incoming = normalizeSiteConfigUrls({
+          ...DEFAULT_SITE_CONFIG,
+          ...(raw as Partial<SiteConfig>),
+          updatedAt: toIsoString(raw.updatedAt),
+        });
+        setSiteConfig((prev) =>
+          toTimestampMillis(incoming.updatedAt) > toTimestampMillis(prev.updatedAt)
+            ? incoming
+            : prev
+        );
+        saveLocalBackup({ siteConfig: incoming });
+        setLastCloudSavedAt(incoming.updatedAt || '');
+      },
+      () => {
+        // Ignore transient offline listener errors; Express & local backup continue serving
+      }
+    );
+
+    return () => {
+      unsubscribeAuth();
+      unsubscribeSiteConfig();
+    };
+  }, [saveLocalBackup]);
 
   // Helper to hydrate a freshly reset Express server from permanent Cloud Firestore / local snapshot
   const hydrateExpressServer = useCallback(
@@ -1069,25 +1124,85 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
   };
 
   const loginWithGoogle = async () => {
+    if (popupInFlightRef.current) {
+      return { ok: false, error: 'Google verification popup pehle se khula hua hai.' };
+    }
+    popupInFlightRef.current = true;
+    setCloudConnecting(true);
+    setCloudError('');
+
     try {
       const result = await signInWithPopup(auth, googleProvider);
-      if (
-        !result.user.emailVerified ||
-        !ALLOWED_ADMIN_EMAILS.includes(result.user.email?.toLowerCase() || '')
-      ) {
+      const signedEmail = result.user.email?.toLowerCase() || '';
+      if (!result.user.emailVerified || !ALLOWED_ADMIN_EMAILS.includes(signedEmail)) {
         await signOut(auth);
-        return {
-          ok: false,
-          error: `Google account ${result.user.email} is not authorized as Admin.`,
-        };
+        const msg = `Google account "${result.user.email || 'unknown'}" authorized Admin nahi hai. Please ${ALLOWED_ADMIN_EMAILS.join(' ya ')} se sign-in karein.`;
+        setCloudError(msg);
+        return { ok: false, error: msg };
       }
+
+      // Immediately activate cloud admin state and verify/sync to Firestore right away
+      setFirebaseUser(result.user);
       cloudReconciledRef.current = false;
+
+      try {
+        const cfgRef = doc(db, 'site_config', 'main');
+        const snap = await getDoc(cfgRef);
+        const cloudTs = snap.exists() ? toTimestampMillis(snap.data()?.updatedAt) : 0;
+        const localTs = toTimestampMillis(siteConfig.updatedAt);
+
+        if (!snap.exists() || localTs >= cloudTs) {
+          await setDoc(cfgRef, buildSiteConfigFirestorePayload(siteConfig));
+          setLastCloudSavedAt(new Date().toISOString());
+        } else {
+          const raw = snap.data() as Record<string, unknown>;
+          const cloudCfg = normalizeSiteConfigUrls({
+            ...DEFAULT_SITE_CONFIG,
+            ...(raw as Partial<SiteConfig>),
+            updatedAt: toIsoString(raw.updatedAt),
+          });
+          setSiteConfig(cloudCfg);
+          saveLocalBackup({ siteConfig: cloudCfg });
+          setLastCloudSavedAt(cloudCfg.updatedAt || '');
+        }
+      } catch (syncErr) {
+        const syncMsg =
+          syncErr instanceof Error
+            ? `Google login ho gaya, par Firestore sync error: ${syncErr.message}`
+            : 'Google login ho gaya, par Firestore sync nahi ho paya.';
+        setCloudError(syncMsg);
+        return { ok: true, error: syncMsg };
+      }
+
+      setCloudError('');
       return { ok: true };
-    } catch (err) {
-      return {
-        ok: false,
-        error: err instanceof Error ? err.message : 'Google sign-in cancelled.',
-      };
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      let friendlyMsg =
+        err instanceof Error ? err.message : 'Google sign-in complete nahi ho paya.';
+
+      if (code === 'auth/popup-blocked') {
+        friendlyMsg =
+          'Browser ne Google login popup block kar diya hai. Please browser popup allow karein ya site ko New Tab mein open karke "Connect Permanent Cloud Save" click karein.';
+      } else if (code === 'auth/popup-closed-by-user') {
+        friendlyMsg =
+          'Google sign-in popup band ho gaya. Please dobara click karein aur apna authorized Gmail (mandeepkumar63558@gmail.com ya work96619661@gmail.com) select karein. Agar preview frame popup band kar raha hai to "Open in New Tab" mein try karein.';
+      } else if (code === 'auth/cancelled-popup-request') {
+        friendlyMsg = 'Previous popup cancel ho gaya — please ek baar dobara click karein.';
+      } else if (code === 'auth/unauthorized-domain') {
+        friendlyMsg = `Yeh domain (${window.location.hostname}) Firebase Auth authorized domains mein allowlisted nahi hai. Please AI Studio live URL par connect karein.`;
+      } else if (code === 'auth/network-request-failed') {
+        friendlyMsg = 'Internet ya Firebase server se connection nahi ban paya. Please dobara try karein.';
+      }
+
+      setCloudError(friendlyMsg);
+      return { ok: false, error: friendlyMsg };
+    } finally {
+      popupInFlightRef.current = false;
+      setCloudConnecting(false);
     }
   };
 
@@ -1139,9 +1254,11 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       ...next,
       updatedAt: new Date().toISOString(),
     };
-    setSiteConfig(normalizeSiteConfigUrls(stamped));
-    saveLocalBackup({ siteConfig: stamped });
+    const normalizedStamped = normalizeSiteConfigUrls(stamped);
+    setSiteConfig(normalizedStamped);
+    saveLocalBackup({ siteConfig: normalizedStamped });
 
+    let serverSaved = false;
     if (passwordAuthed && !isStaticHost()) {
       const res = await fetch('/api/admin/config', {
         method: 'PUT',
@@ -1149,6 +1266,10 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
         headers: authHeaders(),
         body: JSON.stringify(stamped),
       });
+      if (res.status === 401) {
+        setPasswordAuthed(false);
+        throw new Error('Admin session expire ho gaya hai. Please dobara Admin login karein.');
+      }
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error || 'Failed to save portfolio configuration.');
@@ -1159,6 +1280,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
         setSiteConfig(normalized);
         saveLocalBackup({ siteConfig: normalized });
       }
+      serverSaved = true;
       notifyCrossTabSync();
     }
 
@@ -1166,8 +1288,14 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       try {
         await setDoc(doc(db, 'site_config', 'main'), buildSiteConfigFirestorePayload(stamped));
         setLastCloudSavedAt(stamped.updatedAt || new Date().toISOString());
+        setCloudError('');
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, 'site_config/main');
+        const msg =
+          err instanceof Error ? err.message : 'Cloud Firestore write failed.';
+        setCloudError(`Cloud save error: ${msg}`);
+        if (!serverSaved) {
+          handleFirestoreError(err, OperationType.WRITE, 'site_config/main');
+        }
       }
     }
   };
@@ -1535,6 +1663,9 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
         authReady,
         isCloudSyncActive,
         cloudSyncBusy,
+        cloudConnecting,
+        cloudError,
+        clearCloudError: () => setCloudError(''),
         lastCloudSavedAt,
         requestLoginOtp,
         verifyLoginOtp,

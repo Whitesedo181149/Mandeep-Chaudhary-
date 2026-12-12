@@ -390,24 +390,33 @@ export function ContactBookingSection({
                   {siteConfig.advanceAmountText}
                 </p>
 
-                {/* QR Scanner Frame */}
-                <div className="flex flex-col items-center p-5 rounded-xl bg-[#FFFFFF] border border-[#E5DDD2]">
-                  <div className="w-44 h-44 sm:w-48 sm:h-48 rounded-lg bg-[#FAF8F5] border border-[#EFE9E0] p-2.5 flex items-center justify-center overflow-hidden">
-                    <img
-                      src={qrSrc}
-                      alt={`UPI Payment QR Code for ${siteConfig.upiId}`}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-contain"
-                    />
+                {/* QR Scanner Frame — Styled to match the sleek dark PhonePe UPI QR */}
+                <div className="flex flex-col items-center p-5 rounded-2xl bg-[#FFFFFF] border border-[#E5DDD2] shadow-xs">
+                  <div className="w-52 sm:w-56 rounded-2xl bg-[#0A0A0A] border border-[#5C1D24]/30 p-3 shadow-[0_18px_38px_-14px_rgba(31,25,22,0.45)] flex flex-col items-center">
+                    <div className="mb-2 flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.14em] uppercase text-[#E5DDD2]/90">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#4ADE80]" />
+                      <span>PhonePe &bull; Verified UPI</span>
+                    </div>
+                    <div className="w-44 h-44 sm:w-48 sm:h-48 rounded-xl bg-[#000000] overflow-hidden flex items-center justify-center">
+                      <img
+                        src={qrSrc}
+                        alt={`UPI Payment QR Code for ${siteConfig.upiId}`}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                    <div className="mt-2 text-[11px] font-medium text-[#FAF8F5]/85 tracking-wide">
+                      {siteConfig.heroName}
+                    </div>
                   </div>
 
                   {siteConfig.showUpiApps && (
                     <div className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] font-semibold tracking-wide text-[#6E625B]">
                       <span className="text-[#1F1916]">SCAN TO PAY</span>
                       <span aria-hidden="true">·</span>
-                      <span className="text-[#4285F4]">GPay</span>
-                      <span aria-hidden="true">·</span>
                       <span className="text-[#5F259F]">PhonePe</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-[#4285F4]">GPay</span>
                       <span aria-hidden="true">·</span>
                       <span className="text-[#00BAF2]">Paytm</span>
                       <span aria-hidden="true">·</span>

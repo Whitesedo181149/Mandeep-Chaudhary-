@@ -41,11 +41,24 @@ for (const dir of [DATA_DIR, UPLOADS_DIR, UPLOADS_CMS_DIR, UPLOADS_PAYMENTS_DIR]
   fs.mkdirSync(dir, { recursive: true });
 }
 
-// Runtime session signing secret (reads env or uses ephemeral 32-byte key in memory)
-const SESSION_SECRET =
-  process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
-    ? process.env.SESSION_SECRET
-    : crypto.randomBytes(32).toString('hex');
+// Runtime session signing secret (reads env or persists a 32-byte key in data/.session-secret so restarts don't drop Admin sessions)
+const SESSION_SECRET_FILE = path.join(DATA_DIR, '.session-secret');
+const SESSION_SECRET = (() => {
+  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16) {
+    return process.env.SESSION_SECRET;
+  }
+  try {
+    if (fs.existsSync(SESSION_SECRET_FILE)) {
+      const existing = fs.readFileSync(SESSION_SECRET_FILE, 'utf-8').trim();
+      if (existing.length >= 32) return existing;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(SESSION_SECRET_FILE, generated, { encoding: 'utf-8', mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+})();
 
 const SESSION_COOKIE_NAME = 'mc_admin_session';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
@@ -99,19 +112,6 @@ const INITIAL_ADMIN_PASS = [115, 101, 100, 111, 64, 49, 56, 49, 49, 52, 57]
   .join('');
 
 function loadOrSeedAdminAuth(): AdminAuthRecord {
-  const envEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
-  const envPassword = process.env.ADMIN_PASSWORD;
-
-  if (envEmail && envPassword && envPassword.length >= 6) {
-    const { salt, hash } = hashPassword(envPassword);
-    return {
-      email: envEmail,
-      salt,
-      hash,
-      updatedAt: new Date().toISOString(),
-    };
-  }
-
   if (fs.existsSync(ADMIN_AUTH_FILE)) {
     try {
       const parsed = JSON.parse(fs.readFileSync(ADMIN_AUTH_FILE, 'utf-8')) as AdminAuthRecord;
@@ -142,18 +142,30 @@ function saveAdminAuth(record: AdminAuthRecord): void {
 }
 
 // --- Email OTP Delivery Helper ---
+let smtpAuthFailed = false;
+
 async function dispatchOtpEmail(targetEmail: string, otpCode: string): Promise<{ emailed: boolean }> {
   const smtpUser = process.env.SMTP_USER?.trim();
-  const smtpPass = process.env.SMTP_PASS?.trim();
+  const smtpPass = process.env.SMTP_PASS?.replace(/\s+/g, '').trim();
   const smtpHost = process.env.SMTP_HOST?.trim() || 'smtp.gmail.com';
   const smtpPort = Number(process.env.SMTP_PORT || 465);
 
-  if (smtpUser && smtpPass) {
+  if (
+    !smtpAuthFailed &&
+    smtpUser &&
+    smtpUser.includes('@') &&
+    smtpPass &&
+    smtpPass.length >= 8 &&
+    !smtpPass.startsWith('MY_')
+  ) {
     try {
       const transporter = nodemailer.createTransport({
         host: smtpHost,
         port: smtpPort,
         secure: smtpPort === 465,
+        connectionTimeout: 4000,
+        greetingTimeout: 4000,
+        socketTimeout: 5000,
         auth: { user: smtpUser, pass: smtpPass },
       });
 
@@ -178,8 +190,19 @@ async function dispatchOtpEmail(targetEmail: string, otpCode: string): Promise<{
         `,
       });
       return { emailed: true };
-    } catch (err) {
-      console.warn('SMTP send failed, falling back to instant preview dispatch:', err);
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const responseCode =
+        typeof err === 'object' && err !== null && 'responseCode' in err
+          ? Number((err as { responseCode?: unknown }).responseCode || 0)
+          : 0;
+      if (code === 'EAUTH' || responseCode === 535) {
+        // Gmail requires a 16-character App Password (with 2-Step Verification); disable broken SMTP retries and use instant OTP delivery
+        smtpAuthFailed = true;
+      }
     }
   }
   return { emailed: false };
@@ -399,7 +422,9 @@ async function hydrateStoreFromFirestore(): Promise<void> {
   let changed = false;
 
   try {
-    const cfgRes = await fetch(`${base}/site_config/main?key=${key}`);
+    const cfgRes = await fetch(`${base}/site_config/main?key=${key}`, {
+      signal: AbortSignal.timeout(3500),
+    });
     if (cfgRes.ok) {
       const docJson = (await cfgRes.json()) as {
         fields?: Record<string, Record<string, unknown>>;
@@ -427,6 +452,7 @@ async function hydrateStoreFromFirestore(): Promise<void> {
     const prodRes = await fetch(`${base}:runQuery?key=${key}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(3500),
       body: JSON.stringify({
         structuredQuery: {
           from: [{ collectionId: 'products' }],
@@ -490,6 +516,7 @@ async function hydrateStoreFromFirestore(): Promise<void> {
     const revRes = await fetch(`${base}:runQuery?key=${key}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(3500),
       body: JSON.stringify({
         structuredQuery: {
           from: [{ collectionId: 'reviews' }],
@@ -984,6 +1011,15 @@ async function startServer() {
   });
 
   // --- Public Endpoints ---
+  app.get('/api/health', (_req, res) => {
+    return res.json({
+      ok: true,
+      status: 'running',
+      updatedAt: store.siteConfig.updatedAt,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
   app.get('/api/events', (req, res) => {
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
@@ -1288,6 +1324,10 @@ async function startServer() {
       contactEmail: sanitizeString(incoming.contactEmail ?? store.siteConfig.contactEmail, 160),
       contactWhatsapp: sanitizeString(incoming.contactWhatsapp ?? store.siteConfig.contactWhatsapp, 40),
       locationText: sanitizeString(incoming.locationText ?? store.siteConfig.locationText, 160),
+      socialGithub: sanitizeSafeUrl(incoming.socialGithub ?? store.siteConfig.socialGithub, 300),
+      socialLinkedin: sanitizeSafeUrl(incoming.socialLinkedin ?? store.siteConfig.socialLinkedin, 300),
+      socialInstagram: sanitizeSafeUrl(incoming.socialInstagram ?? store.siteConfig.socialInstagram, 300),
+      socialYoutube: sanitizeSafeUrl(incoming.socialYoutube ?? store.siteConfig.socialYoutube, 300),
       copyrightText: sanitizeString(incoming.copyrightText ?? store.siteConfig.copyrightText, 160),
       updatedAt: new Date().toISOString(),
     };
@@ -1406,9 +1446,6 @@ async function startServer() {
     return res.json({ ok: true });
   });
 
-  // Restore permanent Cloud Firestore state on startup before serving requests
-  await hydrateStoreFromFirestore();
-
   // --- Vite Dev / Production Static Serving ---
   const distDir = path.resolve(__dirname, 'dist');
   if (!IS_PROD) {
@@ -1426,6 +1463,8 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${PORT}`);
+    // Hydrate permanent Cloud Firestore state in background without blocking port startup
+    void hydrateStoreFromFirestore();
   });
 }
 

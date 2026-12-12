@@ -10,6 +10,7 @@ import {
   Image as ImageIcon,
   Layers,
   LayoutDashboard,
+  Loader2,
   Lock,
   LogOut,
   MapPin,
@@ -65,6 +66,9 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
     firebaseUser,
     isCloudSyncActive,
     cloudSyncBusy,
+    cloudConnecting,
+    cloudError,
+    clearCloudError,
     lastCloudSavedAt,
     loginWithGoogle,
     logoutAdmin,
@@ -82,9 +86,15 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
   } = usePortfolio();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
-  const [draft, setDraft] = useState<SiteConfig>(siteConfig);
+  const [draft, setDraftState] = useState<SiteConfig>(siteConfig);
+  const [draftDirty, setDraftDirty] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState<{ text: string; type: 'ok' | 'err' } | null>(null);
+
+  const setDraft: React.Dispatch<React.SetStateAction<SiteConfig>> = (updater) => {
+    setDraftDirty(true);
+    setDraftState(updater);
+  };
 
   // Leads filtering & full-size screenshot viewer
   const [leadFilter, setLeadFilter] = useState<'all' | PaymentStatus>('all');
@@ -105,30 +115,50 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
     }
   }, [isAdminAuthenticated, onNavigate]);
 
+  // Only sync remote siteConfig into draft when user doesn't have unsaved local edits
   useEffect(() => {
-    setDraft(siteConfig);
-  }, [siteConfig]);
+    if (!draftDirty) {
+      setDraftState(siteConfig);
+    }
+  }, [siteConfig, draftDirty]);
 
   useEffect(() => {
     if (adminEmail) setSecEmail(adminEmail);
   }, [adminEmail]);
 
-  const notify = (msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => setToast(''), 3400);
+  const notify = (msg: string, type: 'ok' | 'err' = 'ok') => {
+    setToast({ text: msg, type });
+    window.setTimeout(() => setToast(null), type === 'err' ? 6000 : 3600);
+  };
+
+  const handleConnectCloud = async () => {
+    const res = await loginWithGoogle();
+    if (res.ok) {
+      notify(
+        res.error
+          ? res.error
+          : 'Permanent Cloud Save (Firestore) connect ho gaya aur saara data sync ho raha hai!',
+        res.error ? 'err' : 'ok'
+      );
+    } else if (res.error) {
+      notify(res.error, 'err');
+    }
   };
 
   const handleSaveConfig = async (override?: SiteConfig) => {
     setSaving(true);
     try {
-      await saveSiteConfig(override || draft);
+      const payload = override || draft;
+      await saveSiteConfig(payload);
+      setDraftState(payload);
+      setDraftDirty(false);
       notify(
         isCloudSyncActive
-          ? 'Saved permanently to Cloud Database & Live Homepage!'
-          : 'Saved to Live Homepage! Enable Permanent Cloud Save to survive server resets.'
+          ? 'Saved permanently to Cloud Database & Live Website (Contact + Footer updated)!'
+          : 'Saved to Live Website (Contact + Footer updated)! Connect Permanent Cloud Save to survive server resets.'
       );
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Failed to save changes.');
+      notify(err instanceof Error ? err.message : 'Failed to save changes.', 'err');
     } finally {
       setSaving(false);
     }
@@ -325,15 +355,16 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
             ) : (
               <button
                 type="button"
-                onClick={async () => {
-                  const res = await loginWithGoogle();
-                  if (res.ok) notify('Permanent Cloud Save (Firestore) connected & syncing!');
-                  else if (res.error) notify(res.error);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#5C1D24]/30 bg-[#5C1D24] hover:bg-[#451319] text-xs font-semibold text-[#FAF8F5] cursor-pointer whitespace-nowrap shadow-sm"
+                disabled={cloudConnecting}
+                onClick={handleConnectCloud}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#5C1D24]/30 bg-[#5C1D24] hover:bg-[#451319] text-xs font-semibold text-[#FAF8F5] cursor-pointer whitespace-nowrap shadow-sm disabled:opacity-60"
               >
-                <Cloud className="w-3.5 h-3.5" />
-                <span>Enable Cloud Save</span>
+                {cloudConnecting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Cloud className="w-3.5 h-3.5" />
+                )}
+                <span>{cloudConnecting ? 'Connecting...' : 'Enable Cloud Save'}</span>
               </button>
             )}
             <button
@@ -360,75 +391,134 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
 
         {/* Live Toast Banner */}
         {toast && (
-          <div className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl bg-[#1F1916] text-[#FAF8F5] text-xs font-medium shadow-xl flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-[#4ADE80] shrink-0" />
-            <span>{toast}</span>
+          <div
+            role={toast.type === 'err' ? 'alert' : 'status'}
+            className={`fixed bottom-5 right-5 z-50 max-w-md px-4 py-3 rounded-xl text-[#FAF8F5] text-xs font-medium shadow-xl flex items-start gap-2.5 ${
+              toast.type === 'err' ? 'bg-[#7F1D1D]' : 'bg-[#1F1916]'
+            }`}
+          >
+            {toast.type === 'err' ? (
+              <XCircle className="w-4 h-4 text-[#FCA5A5] shrink-0 mt-0.5" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-[#4ADE80] shrink-0 mt-0.5" />
+            )}
+            <span>{toast.text}</span>
           </div>
         )}
 
         <main className="p-5 sm:p-8 max-w-6xl w-full mx-auto space-y-6">
           {/* Permanent Cloud Persistence Banner */}
           {isCloudSyncActive ? (
-            <div className="bg-[#FAF8F5] border border-[#166534]/25 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 text-xs">
-                <span className="w-8 h-8 rounded-lg bg-[#166534]/12 text-[#166534] flex items-center justify-center shrink-0">
-                  <Cloud className="w-4 h-4" />
-                </span>
-                <div>
-                  <p className="font-semibold text-[#1F1916]">
-                    Permanent Cloud Storage Active (Survives Server Reset)
-                  </p>
-                  <p className="text-[11px] text-[#6E625B]">
-                    Connected as {firebaseUser?.email} &bull; Every edit &amp; photo upload is locked permanently in Cloud Firestore
-                    {lastCloudSavedAt
-                      ? ` • Last cloud save: ${new Date(lastCloudSavedAt).toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}`
-                      : ''}
-                  </p>
+            <div className="bg-[#FAF8F5] border border-[#166534]/25 rounded-xl px-4 py-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-xs">
+                  <span className="w-8 h-8 rounded-lg bg-[#166534]/12 text-[#166534] flex items-center justify-center shrink-0">
+                    <Cloud className="w-4 h-4" />
+                  </span>
+                  <div>
+                    <p className="font-semibold text-[#1F1916]">
+                      Permanent Cloud Storage Active (Survives Server Reset)
+                    </p>
+                    <p className="text-[11px] text-[#6E625B]">
+                      Connected as {firebaseUser?.email} &bull; Every edit &amp; photo upload is locked permanently in Cloud Firestore
+                      {lastCloudSavedAt
+                        ? ` • Last cloud save: ${new Date(lastCloudSavedAt).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}`
+                        : ''}
+                    </p>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  disabled={cloudSyncBusy}
+                  onClick={async () => {
+                    const res = await syncAllToCloud();
+                    notify(res.message, res.ok ? 'ok' : 'err');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DED5C8] bg-white hover:bg-[#F5F1EB] text-xs font-semibold text-[#1F1916] cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 text-[#5C1D24] ${cloudSyncBusy ? 'animate-spin' : ''}`} />
+                  <span>{cloudSyncBusy ? 'Syncing...' : 'Sync All to Cloud Now'}</span>
+                </button>
               </div>
-              <button
-                type="button"
-                disabled={cloudSyncBusy}
-                onClick={async () => {
-                  const res = await syncAllToCloud();
-                  notify(res.message);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DED5C8] bg-white hover:bg-[#F5F1EB] text-xs font-semibold text-[#1F1916] cursor-pointer disabled:opacity-60"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 text-[#5C1D24] ${cloudSyncBusy ? 'animate-spin' : ''}`} />
-                <span>{cloudSyncBusy ? 'Syncing...' : 'Sync All to Cloud Now'}</span>
-              </button>
+              {cloudError && (
+                <div className="flex items-start justify-between gap-2 px-3 py-2 rounded-lg bg-[#991B1B]/10 border border-[#991B1B]/25 text-xs text-[#7F1D1D]">
+                  <span>{cloudError}</span>
+                  <button
+                    type="button"
+                    onClick={clearCloudError}
+                    className="p-0.5 hover:opacity-75 cursor-pointer shrink-0"
+                    aria-label="Dismiss cloud error"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
-            <div className="bg-[#FAF8F5] border border-[#B45309]/35 rounded-xl px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3 text-xs">
-                <span className="w-8 h-8 rounded-lg bg-[#B45309]/12 text-[#B45309] flex items-center justify-center shrink-0">
-                  <CloudOff className="w-4 h-4" />
-                </span>
-                <div>
-                  <p className="font-semibold text-[#1F1916]">
-                    Permanent Cloud Save Not Connected Yet
-                  </p>
-                  <p className="text-[11px] text-[#6E625B]">
-                    1-click Google verify karein taaki aapke saare Admin changes, photos, aur settings server reset hone par bhi permanently save rahein.
-                  </p>
+            <div className="bg-[#FAF8F5] border border-[#B45309]/35 rounded-xl px-4 py-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 text-xs">
+                  <span className="w-8 h-8 rounded-lg bg-[#B45309]/12 text-[#B45309] flex items-center justify-center shrink-0">
+                    <CloudOff className="w-4 h-4" />
+                  </span>
+                  <div>
+                    <p className="font-semibold text-[#1F1916]">
+                      Permanent Cloud Save Not Connected Yet
+                    </p>
+                    <p className="text-[11px] text-[#6E625B]">
+                      1-click Google verify karein (mandeepkumar63558@gmail.com ya work96619661@gmail.com) taaki saare Admin changes server reset par bhi permanently save rahein.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={cloudConnecting}
+                    onClick={handleConnectCloud}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#5C1D24] hover:bg-[#451319] text-xs font-semibold text-[#FAF8F5] cursor-pointer shadow-sm disabled:opacity-60"
+                  >
+                    {cloudConnecting ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Cloud className="w-3.5 h-3.5" />
+                    )}
+                    <span>{cloudConnecting ? 'Connecting Google...' : 'Connect Permanent Cloud Save'}</span>
+                  </button>
+                  <a
+                    href={typeof window !== 'undefined' ? window.location.href : '/admin'}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#DED5C8] bg-white hover:bg-[#F5F1EB] text-xs font-semibold text-[#1F1916]"
+                    title="Agar preview frame popup block kare, to is link se naye browser tab mein open karein"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 text-[#5C1D24]" />
+                    <span>Open in New Tab</span>
+                  </a>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={async () => {
-                  const res = await loginWithGoogle();
-                  if (res.ok) notify('Permanent Cloud Save activated! Syncing all changes...');
-                  else if (res.error) notify(res.error);
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#5C1D24] hover:bg-[#451319] text-xs font-semibold text-[#FAF8F5] cursor-pointer shadow-sm"
-              >
-                <Cloud className="w-3.5 h-3.5" />
-                <span>Connect Permanent Cloud Save</span>
-              </button>
+
+              {cloudError && (
+                <div
+                  role="alert"
+                  className="flex items-start justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-[#991B1B]/10 border border-[#991B1B]/25 text-xs text-[#7F1D1D] leading-relaxed"
+                >
+                  <div className="flex items-start gap-2">
+                    <XCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#991B1B]" />
+                    <span>{cloudError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={clearCloudError}
+                    className="p-0.5 hover:opacity-75 cursor-pointer shrink-0"
+                    aria-label="Dismiss error"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

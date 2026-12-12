@@ -1369,11 +1369,11 @@ export function PaymentQrEditor({
             Upload your personal GPay / PhonePe / Paytm merchant QR image (PNG, JPG, or SVG).
           </p>
 
-          <div className="w-52 h-52 mx-auto rounded-xl bg-white border border-[#E5DDD2] p-3 flex items-center justify-center shadow-xs">
+          <div className="w-52 h-52 mx-auto rounded-2xl bg-[#0A0A0A] border border-[#5C1D24]/30 p-3 flex items-center justify-center shadow-md overflow-hidden">
             <img
               src={draft.qrCodeUrl || '/api/qr/default'}
               alt="Active UPI QR preview"
-              className="w-full h-full object-contain"
+              className="w-full h-full object-contain rounded-lg"
             />
           </div>
 
