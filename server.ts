@@ -7,7 +7,6 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { createServer as createViteServer } from 'vite';
 import {
   DEFAULT_LEADS,
   DEFAULT_PRODUCTS,
@@ -1446,9 +1445,15 @@ async function startServer() {
     return res.json({ ok: true });
   });
 
+  // Return JSON 404 for unknown API routes (prevents HTML fallback breaking JSON clients)
+  app.use('/api', (_req, res) => {
+    return res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
   // --- Vite Dev / Production Static Serving ---
   const distDir = path.resolve(__dirname, 'dist');
   if (!IS_PROD) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
