@@ -1076,9 +1076,6 @@ async function startServer() {
     if (fullName.length < 2 || whatsapp.length < 6 || !email.includes('@') || description.length < 4) {
       return res.status(400).json({ error: 'Please complete all required project and contact fields.' });
     }
-    if (store.siteConfig.screenshotRequired && !paymentScreenshotUrl && !selectedProduct) {
-      return res.status(400).json({ error: 'Please upload your advance payment screenshot before submitting.' });
-    }
 
     const newLead: ClientLead = {
       id: generateId('lead'),
